@@ -35,8 +35,8 @@ def _signed(url: str, params: dict, signature: str) -> bool:
     return _validator.validate(url, params, signature)
 
 
-@app.get("/healthz")
-def healthz() -> dict:
+@app.get("/health")
+def health() -> dict:
     return {"ok": True}
 
 
