@@ -72,17 +72,38 @@ def test_speakable_strips_dashes_markdown_emoji():
     assert "—" not in out and "*" not in out and "#" not in out and "\U0001F697" not in out
 
 
+class _Stream:
+    def __init__(self, msg):
+        self._msg = msg
+        self.text_stream = iter([b.text for b in msg.content if b.type == "text"])
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get_final_message(self):
+        return self._msg
+
+
 class FakeClient:
-    """Always answers with one text block; counts calls."""
+    """Answers every call with _reply(); counts calls and keeps each request."""
 
-    def __init__(self):
+    def __init__(self, text: str = "Sure."):
         self.calls = 0
-        self.messages = SimpleNamespace(create=self._create)
+        self.text = text
+        self.requests = []
+        self.messages = SimpleNamespace(stream=self._stream)
 
-    def _create(self, **kw):
-        self.calls += 1
-        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="Sure.")],
+    def _reply(self):
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=self.text)],
                                usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
+
+    def _stream(self, **kw):
+        self.calls += 1
+        self.requests.append(kw)
+        return _Stream(self._reply())
 
 
 def test_turn_cap_ends_call_without_model():
@@ -106,8 +127,7 @@ def test_budget_cap_stops_model_calls():
 
 def test_tool_round_cap():
     class Loopy(FakeClient):
-        def _create(self, **kw):
-            self.calls += 1
+        def _reply(self):
             block = SimpleNamespace(type="tool_use", id=f"t{self.calls}", name="check_days", input={})
             return SimpleNamespace(stop_reason="tool_use", content=[block],
                                    usage=SimpleNamespace(input_tokens=10, output_tokens=10))
@@ -124,3 +144,24 @@ def test_caller_text_is_truncated():
     a = Agent(Settings(), FakeBooking(TODAY), MonthlyBudget(100), "t", client=c, today=TODAY)
     a.handle("x" * 10_000)
     assert len(a.messages[0]["content"]) <= Settings().max_caller_chars
+
+
+def test_sentences_stream_as_they_complete():
+    c = FakeClient("Thursday is open. What is your name? I\u2014 can help.")
+    a = Agent(Settings(), FakeBooking(TODAY), MonthlyBudget(100), "t", client=c, today=TODAY)
+    got = []
+    t = a.handle("Thursday?", on_text=got.append)
+    assert t.streamed and len(got) == 3
+    assert got[0].strip() == "Thursday is open." and all("\u2014" not in g for g in got)
+
+
+def test_interrupt_becomes_system_note_not_caller_text():
+    c = FakeClient()
+    a = Agent(Settings(), FakeBooking(TODAY), MonthlyBudget(100), "t", client=c, today=TODAY)
+    a.handle("hello")
+    a.note_interrupt('Thursday is ope"n')
+    a.handle("wait, Friday")
+    msgs = a.messages
+    i = next(i for i, m in enumerate(msgs) if m == {"role": "user", "content": "wait, Friday"})
+    assert msgs[i + 1]["role"] == "system" and "heard only" in msgs[i + 1]["content"]
+    assert msgs[i + 2]["role"] == "assistant"

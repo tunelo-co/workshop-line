@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 import anthropic
@@ -55,6 +55,7 @@ class MonthlyBudget:
         return cost
 
 
+_SENTENCE_END = re.compile(r"(?<=[.?!])\s+")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
 
 
@@ -73,6 +74,7 @@ class Turn:
     end: bool = False
     cost_usd: float = 0.0
     tools: list[str] = field(default_factory=list)
+    streamed: bool = False  # True when the words already went out through on_text
 
 
 class Agent:
@@ -89,6 +91,36 @@ class Agent:
         self.messages: list[dict[str, Any]] = []
         self.caller_turns = 0
         self.cost_usd = 0.0
+        self._heard_before_interrupt: str | None = None
+
+    def note_interrupt(self, heard: str) -> None:
+        """The caller talked over the agent: they heard only `heard` of the last reply."""
+        self._heard_before_interrupt = (heard or "").strip()[:300]
+
+    def _complete(self, on_text: Callable[[str], None] | None) -> tuple[Any, bool]:
+        """One model call, streamed. Whole sentences go to on_text as soon as they are complete."""
+        kw = dict(model=self.s.model, max_tokens=self.s.max_tokens, system=self.system, tools=TOOLS,
+                  output_config={"effort": self.s.effort}, messages=self.messages)
+        sent = False
+        with self.client.messages.stream(**kw) as stream:
+            buf = ""
+            for piece in stream.text_stream:
+                buf += piece
+                if on_text is None:
+                    continue
+                parts = _SENTENCE_END.split(buf)
+                for sentence in parts[:-1]:
+                    out = speakable(sentence)
+                    if out:
+                        on_text(out + " ")
+                        sent = True
+                buf = parts[-1]
+            if on_text is not None and buf.strip():
+                out = speakable(buf)
+                if out:
+                    on_text(out + " ")
+                    sent = True
+            return stream.get_final_message(), sent
 
     @staticmethod
     def greeting_for(workshop: str) -> str:
@@ -101,7 +133,7 @@ class Agent:
         self.runner.run("request_callback", {"reason": reason})
         self.state.ended = True
 
-    def handle(self, caller_text: str) -> Turn:
+    def handle(self, caller_text: str, on_text: Callable[[str], None] | None = None) -> Turn:
         if self.state.ended:
             return Turn("", end=True)
         self.caller_turns += 1
@@ -115,24 +147,26 @@ class Agent:
 
         text = (caller_text or "").strip()[: self.s.max_caller_chars] or "(silence)"
         self.messages.append({"role": "user", "content": text})
+        if self._heard_before_interrupt is not None:
+            # Operator note, not caller text: a mid-conversation system message after the user turn.
+            heard = self._heard_before_interrupt.replace('"', "'")
+            self.messages.append({"role": "system", "content":
+                f'The caller interrupted your last reply. They heard only: "{heard}". '
+                "Do not assume they heard the rest."})
+            self._heard_before_interrupt = None
         spoken: list[str] = []
+        streamed = False
         used: list[str] = []
         turn_cost = 0.0
 
         for _ in range(self.s.max_tool_rounds):
             try:
-                resp = self.client.messages.create(
-                    model=self.s.model,
-                    max_tokens=self.s.max_tokens,
-                    system=self.system,
-                    tools=TOOLS,
-                    output_config={"effort": self.s.effort},
-                    messages=self.messages,
-                )
+                resp, sent = self._complete(on_text)
+                streamed = streamed or sent
             except anthropic.APIError:
                 log.exception("model call failed")
                 self._fallback_callback("The phone agent had a system error during the call.")
-                return Turn(SORRY_TROUBLE, end=True, cost_usd=turn_cost, tools=used)
+                return Turn(SORRY_TROUBLE, end=True, cost_usd=turn_cost, tools=used, streamed=False)
 
             c = self.budget.add(self.s.model, resp.usage)
             turn_cost += c
@@ -164,4 +198,6 @@ class Agent:
         say = speakable(" ".join(spoken))
         if self.state.ended and not say:
             say = "Thanks for calling. Goodbye."
-        return Turn(say, end=self.state.ended, cost_usd=turn_cost, tools=used)
+        if streamed and self.state.ended and not any(t.strip() for t in spoken):
+            streamed = False
+        return Turn(say, end=self.state.ended, cost_usd=turn_cost, tools=used, streamed=streamed)

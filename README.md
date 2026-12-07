@@ -53,6 +53,7 @@ is exact.
 | Date | Model | Effort | Passed | Cost |
 |---|---|---|---|---|
 | 2026-12-07 | claude-haiku-5-5 | low | 16/16 | $0.036 |
+| 2026-12-07 (streaming, interrupts) | claude-haiku-5-5 | low | 16/16 | $0.035 |
 
 Run it:
 
@@ -61,6 +62,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q tests          # the code limits, no model calls
 python evals/run.py                # the eval set (needs ANTHROPIC_API_KEY)
 python sim.py                      # talk to it by typing, against a fake workshop
+python scripts/relay_call.py --host <service host>   # play Twilio's side of a call, with timings
 ```
 
 ## Run it for a workshop

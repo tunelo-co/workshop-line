@@ -76,13 +76,30 @@ async def relay(ws: WebSocket) -> None:
                               call_id=msg.get("callSid", ""), caller_number=msg.get("from", ""))
                 log.info(json.dumps({"event": "call_start", "call": agent.state.call_id}))
             elif kind == "prompt" and agent is not None and msg.get("last", True):
-                turn = await loop.run_in_executor(None, agent.handle, msg.get("voicePrompt", ""))
-                if turn.say:
+                # Sentences stream out as the model writes them; a queue keeps them in order.
+                q: asyncio.Queue = asyncio.Queue()
+
+                def on_text(chunk: str) -> None:
+                    loop.call_soon_threadsafe(q.put_nowait, chunk)
+
+                async def pump() -> None:
+                    while (chunk := await q.get()) is not None:
+                        await ws.send_text(json.dumps({"type": "text", "token": chunk, "last": False}))
+
+                sender = asyncio.create_task(pump())
+                turn = await loop.run_in_executor(None, agent.handle, msg.get("voicePrompt", ""), on_text)
+                loop.call_soon_threadsafe(q.put_nowait, None)
+                await sender
+                if turn.streamed:
+                    await ws.send_text(json.dumps({"type": "text", "token": "", "last": True}))
+                elif turn.say:
                     await ws.send_text(json.dumps({"type": "text", "token": turn.say, "last": True}))
                 if turn.end:
                     await asyncio.sleep(0.5)
                     await ws.send_text(json.dumps({"type": "end", "handoffData": json.dumps(
                         {"bookings": len(agent.state.bookings), "callbacks": len(agent.state.callbacks)})}))
+            elif kind == "interrupt" and agent is not None:
+                agent.note_interrupt(msg.get("utteranceUntilInterrupt", ""))
             elif kind == "error":
                 log.warning(json.dumps({"event": "relay_error", "description": msg.get("description")}))
     except WebSocketDisconnect:
