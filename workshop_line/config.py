@@ -1,0 +1,48 @@
+"""Settings, read once from the environment. Hard limits live here, not in the prompt."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _int(name: str, default: int) -> int:
+    return int(os.environ.get(name, default))
+
+
+def _float(name: str, default: float) -> float:
+    return float(os.environ.get(name, default))
+
+
+@dataclass(frozen=True)
+class Settings:
+    workshop_name: str = field(default_factory=lambda: os.environ.get("WORKSHOP_NAME", "Workshop Line Demo"))
+    # The workshop's GarageManager booking slug (app.garagemanager.co.za/book/<slug>).
+    booking_slug: str = field(default_factory=lambda: os.environ.get("GM_BOOKING_SLUG", ""))
+    gm_base: str = field(default_factory=lambda: os.environ.get("GM_BASE", "https://app.garagemanager.co.za"))
+
+    model: str = field(default_factory=lambda: os.environ.get("MODEL", "claude-haiku-5-5"))
+    effort: str = field(default_factory=lambda: os.environ.get("EFFORT", "low"))
+    max_tokens: int = field(default_factory=lambda: _int("MAX_TOKENS", 1024))
+
+    # Per call: caller turns before the agent wraps up, model round trips per caller turn,
+    # and bookings (one: a call books one car).
+    max_caller_turns: int = field(default_factory=lambda: _int("MAX_CALLER_TURNS", 30))
+    max_tool_rounds: int = field(default_factory=lambda: _int("MAX_TOOL_ROUNDS", 4))
+    max_bookings_per_call: int = 1
+    max_caller_chars: int = field(default_factory=lambda: _int("MAX_CALLER_CHARS", 600))
+
+    # Spend cap for the model, US dollars per calendar month (per instance; max 2 instances).
+    monthly_cost_cap_usd: float = field(default_factory=lambda: _float("MONTHLY_COST_CAP_USD", 20.0))
+
+    # Twilio: the auth token signs webhooks; the public URL is what Twilio signed.
+    twilio_auth_token: str = field(default_factory=lambda: os.environ.get("TWILIO_AUTH_TOKEN", ""))
+    public_host: str = field(default_factory=lambda: os.environ.get("PUBLIC_HOST", ""))
+    validate_twilio: bool = field(default_factory=lambda: os.environ.get("VALIDATE_TWILIO", "1") != "0")
+
+
+# US dollars per million tokens: (input, output). Unknown models count at the dearest rate.
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.00, 10.00),
+}
+FALLBACK_PRICE = (4.00, 20.00)
