@@ -38,6 +38,13 @@ caller -> Twilio number -> ConversationRelay (speech to text, text to speech)
   can only place a call through our own TwiML app (it cannot receive), with caps per IP and per day.
   A browser caller has no phone number, so bookings carry none and a callback asks for one.
 
+## Callback text to the workshop
+
+When a call ends with a callback request, the workshop gets one text: who, which number, and what
+about. The caller's words are cleaned first (links and control characters removed, length capped),
+and there is a daily cap. Off unless `SMS_ENABLED=1`, `TWILIO_FROM_NUMBER` and `WORKSHOP_SMS_TO` are
+set; optional `SMS_PER_DAY` (default 20).
+
 ## Call it from a browser
 
 `/call` is a page with a Call button (Twilio Voice JavaScript SDK, pinned with a subresource hash).

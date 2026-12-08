@@ -51,6 +51,12 @@ class Settings:
     web_tokens_per_ip_hour: int = 6
     web_token_ttl_s: int = 600
 
+    # Callback text to the workshop at the end of a call. Off unless SMS_ENABLED=1 and both numbers set.
+    sms_enabled: bool = field(default_factory=lambda: os.environ.get("SMS_ENABLED", "0") == "1")
+    sms_from: str = field(default_factory=lambda: os.environ.get("TWILIO_FROM_NUMBER", ""))
+    workshop_sms_to: str = field(default_factory=lambda: os.environ.get("WORKSHOP_SMS_TO", ""))
+    sms_per_day: int = field(default_factory=lambda: _int("SMS_PER_DAY", 20))
+
     @property
     def web_calls_enabled(self) -> bool:
         return all((self.twilio_account_sid, self.twilio_api_key_sid, self.twilio_api_key_secret,

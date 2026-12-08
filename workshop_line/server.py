@@ -21,6 +21,7 @@ from twilio.request_validator import RequestValidator
 from .agent import Agent, MonthlyBudget
 from .booking import GarageManagerBooking
 from .config import Settings
+from .notify import WorkshopNotifier
 from .webcall import WebCallGate, mint_token
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -31,6 +32,7 @@ budget = MonthlyBudget(settings.monthly_cost_cap_usd)
 app = FastAPI()
 _validator = RequestValidator(settings.twilio_auth_token) if settings.twilio_auth_token else None
 gate = WebCallGate(settings)
+notifier = WorkshopNotifier(settings)
 STATIC = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -150,3 +152,7 @@ async def relay(ws: WebSocket) -> None:
             log.info(json.dumps({"event": "call_end", "call": agent.state.call_id,
                                  "turns": agent.caller_turns, "bookings": len(agent.state.bookings),
                                  "callbacks": len(agent.state.callbacks), "cost_usd": round(agent.cost_usd, 5)}))
+            if agent.state.callbacks:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, notifier.call_ended, agent.state.call_id, list(agent.state.callbacks),
+                    "phone" if agent.state.caller_number else "web")
