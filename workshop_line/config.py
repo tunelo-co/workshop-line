@@ -39,6 +39,23 @@ class Settings:
     public_host: str = field(default_factory=lambda: os.environ.get("PUBLIC_HOST", ""))
     validate_twilio: bool = field(default_factory=lambda: os.environ.get("VALIDATE_TWILIO", "1") != "0")
 
+    # Browser calling (the /call page). Off unless every value below is set.
+    twilio_account_sid: str = field(default_factory=lambda: os.environ.get("TWILIO_ACCOUNT_SID", ""))
+    twilio_api_key_sid: str = field(default_factory=lambda: os.environ.get("TWILIO_API_KEY_SID", ""))
+    twilio_api_key_secret: str = field(default_factory=lambda: os.environ.get("TWILIO_API_KEY_SECRET", ""))
+    twiml_app_sid: str = field(default_factory=lambda: os.environ.get("TWIML_APP_SID", ""))
+    # The code judges type on the page; it keeps strangers from spending the Twilio balance.
+    web_call_code: str = field(default_factory=lambda: os.environ.get("WEB_CALL_CODE", ""))
+    web_calls_per_day: int = field(default_factory=lambda: _int("WEB_CALLS_PER_DAY", 40))
+    web_bad_codes_per_ip_hour: int = 5
+    web_tokens_per_ip_hour: int = 6
+    web_token_ttl_s: int = 600
+
+    @property
+    def web_calls_enabled(self) -> bool:
+        return all((self.twilio_account_sid, self.twilio_api_key_sid, self.twilio_api_key_secret,
+                    self.twiml_app_sid, self.web_call_code))
+
 
 # US dollars per million tokens: (input, output). Unknown models count at the dearest rate.
 PRICES = {

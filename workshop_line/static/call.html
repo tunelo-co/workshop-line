@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call the workshop</title>
+<link rel="stylesheet" href="/static/call.css">
+</head>
+<body>
+<main>
+  <h1>Call the workshop</h1>
+  <p class="lead">Talk to Workshop Line from your browser. It answers the phone for a demo car
+    workshop and books your car in on a day the workshop is open.</p>
+
+  <ol class="tips">
+    <li>Ask to book a service, for example an oil change on Friday.</li>
+    <li>It asks for your name, email, car and plate. Made-up details are fine.</li>
+    <li>If you give a real email, the workshop's confirmation lands there.</li>
+  </ol>
+
+  <form id="start">
+    <label for="code">Access code</label>
+    <input id="code" name="code" autocomplete="off" required>
+    <button id="call" type="submit">Call</button>
+  </form>
+  <button id="hangup" type="button" hidden>Hang up</button>
+  <p id="status" role="status" aria-live="polite">Your browser will ask to use the microphone.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.19.1/dist/twilio.min.js"
+        integrity="sha256-z7wNaed0zFq42L5pTe/Lwd97f8qIr8JMv685fNzefh8=" crossorigin="anonymous"></script>
+<script src="/static/call.js"></script>
+</body>
+</html>

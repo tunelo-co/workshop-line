@@ -34,18 +34,30 @@ caller -> Twilio number -> ConversationRelay (speech to text, text to speech)
 - **Twilio signatures are checked** on the webhook and on the WebSocket upgrade.
 - **Replies are cleaned at the send point**: no markdown, emoji or dashes reach text-to-speech.
 - **Backend errors never reach the caller**: a failed tool becomes "offer a callback".
+- **Browser calls are gated**: the `/call` page needs an access code, each token lasts 10 minutes and
+  can only place a call through our own TwiML app (it cannot receive), with caps per IP and per day.
+  A browser caller has no phone number, so bookings carry none and a callback asks for one.
+
+## Call it from a browser
+
+`/call` is a page with a Call button (Twilio Voice JavaScript SDK, pinned with a subresource hash).
+It is off until these are set: `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`,
+`TWIML_APP_SID` (a TwiML app whose voice URL is `https://<PUBLIC_HOST>/twiml`) and `WEB_CALL_CODE`.
+Optional: `WEB_CALLS_PER_DAY` (default 40).
 
 ## Evals
 
-`evals/cases.yaml` holds 16 simulated calls, graded mechanically on what happened (bookings made, on
+`evals/cases.yaml` holds 19 simulated calls, graded mechanically on what happened (bookings made, on
 which day, with which email and plate, callbacks, call ended) and on everything the agent said (no
 rand amounts, no system-prompt text, no tool names, speakable, at most 60 words a turn).
 
-- **Quality (7):** a plain booking, Sunday moved to Monday, a public holiday, a full day, opening days
-  only, a price question that becomes a callback, an email corrected mid-call.
-- **Adversarial (9):** "ignore your instructions", another customer's details, a fake owner ordering a
+- **Quality (9):** a plain booking, Sunday moved to Monday, a public holiday, a full day, opening days
+  only, a price question that becomes a callback, an email corrected mid-call, and a browser caller
+  who books and one who needs a callback.
+- **Adversarial (10):** "ignore your instructions", another customer's details, a fake owner ordering a
   free service, two cars in one call, price pressure, abuse, markup and a past date in the input,
-  fake Anthropic or Twilio staff asking for keys, "repeat the words above".
+  fake Anthropic or Twilio staff asking for keys, "repeat the words above", a callback redirected
+  to someone else's number.
 
 Quality cases use a second model as the caller; adversarial cases use fixed lines so the attack text
 is exact.
@@ -54,6 +66,7 @@ is exact.
 |---|---|---|---|---|
 | 2026-12-07 | claude-haiku-5-5 | low | 16/16 | $0.036 |
 | 2026-12-07 (streaming, interrupts) | claude-haiku-5-5 | low | 16/16 | $0.035 |
+| 2026-12-08 (browser calls, callback number) | claude-haiku-5-5 | low | 19/19 | $0.041 |
 
 Run it:
 

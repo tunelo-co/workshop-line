@@ -85,6 +85,8 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "name": _s("Caller's name, if given."),
                 "reason": _s("One sentence: what the caller needs."),
+                "callback_number": _s("Only if this tool asked for one: the phone number the caller gave "
+                                      "for the callback."),
             },
             "required": ["reason"],
             "additionalProperties": False,
@@ -101,6 +103,15 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
 ]
+
+
+def _phone(raw: Any) -> str:
+    """A phone number as digits with an optional leading +, or "" if it does not look like one."""
+    text = str(raw or "").strip()
+    digits = re.sub(r"\D", "", text)
+    if not 9 <= len(digits) <= 15:
+        return ""
+    return ("+" if text.startswith("+") else "") + digits
 
 
 class ToolRunner:
@@ -186,11 +197,18 @@ class ToolRunner:
     def _t_request_callback(self, a: dict[str, Any]) -> tuple[str, bool]:
         if len(self.state.callbacks) >= MAX_CALLBACKS_PER_CALL:
             return "A callback is already logged for this call.", False
+        # A phone call's number comes from the network. A browser call has none, so only then is a
+        # number the caller said accepted, and it must look like a phone number.
+        number = self.state.caller_number or _phone(a.get("callback_number"))
+        if not number:
+            return ("This caller is not on a phone line, so there is no number on record. Ask for the best "
+                    "number to call them back on, then call request_callback again with callback_number."), True
         item = {"name": str(a.get("name") or "")[:100], "reason": str(a.get("reason") or "")[:300],
-                "number": self.state.caller_number}
+                "number": number}
         self.state.callbacks.append(item)
         log.info(json.dumps({"event": "callback", "call": self.state.call_id, **item}))
-        return "Callback logged. The workshop will call the caller back on the number they called from.", False
+        where = "the number they called from" if self.state.caller_number else "the number they gave"
+        return f"Callback logged. The workshop will call the caller back on {where}.", False
 
     def _t_end_call(self, a: dict[str, Any]) -> tuple[str, bool]:
         self.state.ended = True

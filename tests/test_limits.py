@@ -165,3 +165,12 @@ def test_interrupt_becomes_system_note_not_caller_text():
     i = next(i for i, m in enumerate(msgs) if m == {"role": "user", "content": "wait, Friday"})
     assert msgs[i + 1]["role"] == "system" and "heard only" in msgs[i + 1]["content"]
     assert msgs[i + 2]["role"] == "assistant"
+
+
+def test_browser_call_turn_cap_still_logs_and_does_not_promise_a_callback():
+    s = Settings()
+    a = Agent(s, FakeBooking(TODAY), MonthlyBudget(100), "w", caller_number="", client=FakeClient(), today=TODAY)
+    for _ in range(s.max_caller_turns):
+        a.handle("hello")
+    t = a.handle("hello again")
+    assert t.end and a.state.callbacks and "phone the workshop" in t.say

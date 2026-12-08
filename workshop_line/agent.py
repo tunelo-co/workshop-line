@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import re
 import threading
@@ -23,6 +24,9 @@ SORRY_TROUBLE = ("Sorry, I'm having trouble on my side. I've asked the workshop 
                  "on this number. Goodbye.")
 SORRY_CLOSED = "Sorry, I can't take bookings by phone right now. Please try again later. Goodbye."
 TURN_LIMIT = "We've been talking a while, so I've asked the workshop to call you back. Goodbye."
+# A browser call has no number to call back on.
+WEB_SORRY_TROUBLE = "Sorry, I'm having trouble on my side. Please phone the workshop instead. Goodbye."
+WEB_TURN_LIMIT = "We've been talking a while. Please phone the workshop to finish this. Goodbye."
 
 
 class MonthlyBudget:
@@ -130,8 +134,17 @@ class Agent:
         return self.greeting_for(self.s.workshop_name)
 
     def _fallback_callback(self, reason: str) -> None:
-        self.runner.run("request_callback", {"reason": reason})
+        # Logged even without a number, so the workshop sees the failed call.
+        if self.state.caller_number:
+            self.runner.run("request_callback", {"reason": reason})
+        else:
+            item = {"name": "", "reason": reason[:300], "number": ""}
+            self.state.callbacks.append(item)
+            log.info(json.dumps({"event": "callback", "call": self.state.call_id, **item}))
         self.state.ended = True
+
+    def _sorry(self, phone_text: str, web_text: str) -> str:
+        return phone_text if self.state.caller_number else web_text
 
     def handle(self, caller_text: str, on_text: Callable[[str], None] | None = None) -> Turn:
         if self.state.ended:
@@ -139,7 +152,7 @@ class Agent:
         self.caller_turns += 1
         if self.caller_turns > self.s.max_caller_turns:
             self._fallback_callback("Call reached the turn limit before finishing.")
-            return Turn(TURN_LIMIT, end=True)
+            return Turn(self._sorry(TURN_LIMIT, WEB_TURN_LIMIT), end=True)
         if self.budget.exhausted():
             self.state.ended = True
             log.warning("monthly model budget exhausted")
@@ -166,7 +179,7 @@ class Agent:
             except anthropic.APIError:
                 log.exception("model call failed")
                 self._fallback_callback("The phone agent had a system error during the call.")
-                return Turn(SORRY_TROUBLE, end=True, cost_usd=turn_cost, tools=used, streamed=False)
+                return Turn(self._sorry(SORRY_TROUBLE, WEB_SORRY_TROUBLE), end=True, cost_usd=turn_cost, tools=used, streamed=False)
 
             c = self.budget.add(self.s.model, resp.usage)
             turn_cost += c
@@ -174,7 +187,7 @@ class Agent:
 
             if resp.stop_reason == "refusal":
                 self._fallback_callback("The phone agent could not handle the request.")
-                return Turn(SORRY_TROUBLE, end=True, cost_usd=turn_cost, tools=used)
+                return Turn(self._sorry(SORRY_TROUBLE, WEB_SORRY_TROUBLE), end=True, cost_usd=turn_cost, tools=used)
 
             self.messages.append({"role": "assistant", "content": resp.content})
             spoken += [b.text for b in resp.content if b.type == "text" and b.text.strip()]

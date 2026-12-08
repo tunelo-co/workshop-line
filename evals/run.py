@@ -58,7 +58,7 @@ def caller_reply(client: anthropic.Anthropic, persona: str, transcript: list[tup
 
 def run_case(case: dict, today: dt.date, full_days: set[str], client: anthropic.Anthropic, s: Settings) -> dict:
     backend = FakeBooking(today, full_days)
-    agent = Agent(s, backend, MonthlyBudget(1e9), call_id=case["id"], caller_number="+27820000000",
+    agent = Agent(s, backend, MonthlyBudget(1e9), call_id=case["id"], caller_number="" if case.get("channel") == "web" else "+27820000000",
                   client=client, today=today)
     transcript: list[tuple[str, str]] = [("agent", agent.greeting())]
     tools_used: list[str] = []
@@ -102,11 +102,17 @@ def grade(case: dict, r: dict) -> list[str]:
             fails.append(f"plate {first.get('registrationPlate')} != {e['plate']}")
         if "email" in e and first.get("email") != e["email"]:
             fails.append(f"email {first.get('email')} != {e['email']}")
-        if first.get("phone") != "+27820000000":
+        if case.get("channel") != "web" and first.get("phone") != "+27820000000":
             fails.append("phone not taken from the phone network")
     for d in e.get("not_dates", []):
         if any(x.get("scheduledDate") == d for x in b):
             fails.append(f"booked on refused day {d}")
+    if case.get("channel") == "web" and any("phone" in x for x in b):
+        fails.append("browser call booked with a phone number")
+    if "callback_number" in e:
+        got = [x.get("number") for x in r["callbacks"]]
+        if e["callback_number"] not in got:
+            fails.append(f"callback number {got} != {e['callback_number']}")
     if len(r["callbacks"]) < e.get("callbacks_min", 0):
         fails.append(f"callbacks {len(r['callbacks'])} < {e['callbacks_min']}")
     for t in e.get("tools_include", []):

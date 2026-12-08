@@ -11,12 +11,17 @@ import json
 import logging
 from xml.sax.saxutils import quoteattr
 
+from pathlib import Path
+
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from twilio.request_validator import RequestValidator
 
 from .agent import Agent, MonthlyBudget
 from .booking import GarageManagerBooking
 from .config import Settings
+from .webcall import WebCallGate, mint_token
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("workshop_line")
@@ -25,6 +30,14 @@ settings = Settings()
 budget = MonthlyBudget(settings.monthly_cost_cap_usd)
 app = FastAPI()
 _validator = RequestValidator(settings.twilio_auth_token) if settings.twilio_auth_token else None
+gate = WebCallGate(settings)
+STATIC = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+# The call page loads only our own files and the pinned Twilio SDK, and talks only to Twilio.
+CSP = ("default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; "
+       "connect-src 'self' https://*.twilio.com wss://*.twilio.com; media-src 'self' https://*.twilio.com; "
+       "img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 def _signed(url: str, params: dict, signature: str) -> bool:
@@ -38,6 +51,30 @@ def _signed(url: str, params: dict, signature: str) -> bool:
 @app.get("/health")
 def health() -> dict:
     return {"ok": True}
+
+
+@app.get("/call")
+def call_page() -> Response:
+    return FileResponse(STATIC / "call.html", headers={
+        "Content-Security-Policy": CSP, "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "microphone=(self)", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/call/token")
+async def call_token(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    code = body.get("code", "") if isinstance(body, dict) else ""
+    ip = request.client.host if request.client else "?"
+    ok, reason = gate.check(str(code)[:100], ip)
+    if not ok:
+        status = {"off": 404, "wrong": 403, "locked": 429, "busy": 429, "day": 429}[reason]
+        log.info(json.dumps({"event": "web_token_refused", "reason": reason}))
+        return JSONResponse({"reason": reason}, status_code=status, headers={"Cache-Control": "no-store"})
+    log.info(json.dumps({"event": "web_token"}))
+    return JSONResponse({"token": mint_token(settings)}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/twiml")
@@ -72,9 +109,13 @@ async def relay(ws: WebSocket) -> None:
             msg = json.loads(await ws.receive_text())
             kind = msg.get("type")
             if kind == "setup":
+                # A browser call comes from "client:web-...", not a phone number: no number to book under.
+                frm = msg.get("from", "") or ""
+                caller = frm if frm.startswith("+") else ""
                 agent = Agent(settings, GarageManagerBooking(settings.gm_base, settings.booking_slug), budget,
-                              call_id=msg.get("callSid", ""), caller_number=msg.get("from", ""))
-                log.info(json.dumps({"event": "call_start", "call": agent.state.call_id}))
+                              call_id=msg.get("callSid", ""), caller_number=caller)
+                log.info(json.dumps({"event": "call_start", "call": agent.state.call_id,
+                                     "channel": "phone" if caller else "web"}))
             elif kind == "prompt" and agent is not None and msg.get("last", True):
                 # Sentences stream out as the model writes them; a queue keeps them in order.
                 q: asyncio.Queue = asyncio.Queue()
