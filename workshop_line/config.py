@@ -48,6 +48,7 @@ class Settings:
     web_call_code: str = field(default_factory=lambda: os.environ.get("WEB_CALL_CODE", ""))
     web_calls_per_day: int = field(default_factory=lambda: _int("WEB_CALLS_PER_DAY", 40))
     web_bad_codes_per_ip_hour: int = 5
+    web_bad_codes_total_hour: int = 100
     web_tokens_per_ip_hour: int = 6
     web_token_ttl_s: int = 600
 

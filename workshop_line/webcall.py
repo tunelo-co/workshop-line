@@ -22,6 +22,7 @@ class WebCallGate:
         self.s = settings
         self.clock = clock
         self._bad: dict[str, deque] = defaultdict(deque)
+        self._bad_all: deque = deque()
         self._ok: dict[str, deque] = defaultdict(deque)
         self._day = ""
         self._today_count = 0
@@ -37,10 +38,13 @@ class WebCallGate:
         if not self.s.web_calls_enabled:
             return False, "off"
         now = self.clock()
-        if self._recent(self._bad[ip], now) >= self.s.web_bad_codes_per_ip_hour:
+        # The total cap holds even if an address could be faked: guessing stays slow for everyone.
+        if (self._recent(self._bad[ip], now) >= self.s.web_bad_codes_per_ip_hour
+                or self._recent(self._bad_all, now) >= self.s.web_bad_codes_total_hour):
             return False, "locked"
         if not hmac.compare_digest((code or "").strip().encode(), self.s.web_call_code.encode()):
             self._bad[ip].append(now)
+            self._bad_all.append(now)
             return False, "wrong"
         if self._recent(self._ok[ip], now) >= self.s.web_tokens_per_ip_hour:
             return False, "busy"

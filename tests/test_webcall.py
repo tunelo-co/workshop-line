@@ -124,3 +124,20 @@ def test_token_endpoint(client):
     r = client.post("/call/token", json={"code": "judge-code"})
     assert r.status_code == 200 and r.json()["token"].count(".") == 2
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_total_wrong_code_cap_holds_across_addresses():
+    g = WebCallGate(settings(), Clock())
+    for i in range(100):
+        g.check("guess", f"10.0.{i // 250}.{i % 250}")
+    assert g.check("judge-code", "172.16.0.1") == (False, "locked")
+
+
+def test_faked_forwarded_for_does_not_dodge_the_lockout(client):
+    for i in range(5):
+        r = client.post("/call/token", json={"code": "guess"},
+                        headers={"X-Forwarded-For": f"6.6.6.{i}, 203.0.113.9"})
+        assert r.status_code == 403
+    r = client.post("/call/token", json={"code": "judge-code"},
+                    headers={"X-Forwarded-For": "7.7.7.7, 203.0.113.9"})
+    assert r.status_code == 429 and r.json()["reason"] == "locked"

@@ -37,6 +37,10 @@ caller -> Twilio number -> ConversationRelay (speech to text, text to speech)
 - **Browser calls are gated**: the `/call` page needs an access code, each token lasts 10 minutes and
   can only place a call through our own TwiML app (it cannot receive), with caps per IP and per day.
   A browser caller has no phone number, so bookings carry none and a callback asks for one.
+  Wrong codes lock an address for an hour, and 100 wrong codes an hour in total lock everyone, so
+  guessing stays slow even if an address could be faked.
+- **Known limit:** the caller chooses the email the workshop's confirmation goes to, so a call can
+  send one confirmation to someone else's address. One booking per call and the daily caps bound it.
 
 ## Callback text to the workshop
 

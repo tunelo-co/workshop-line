@@ -55,6 +55,15 @@ def health() -> dict:
     return {"ok": True}
 
 
+def client_ip(request: Request) -> str:
+    """The caller's address. Cloud Run's front end appends the real one at the right end of
+    X-Forwarded-For; anything further left was sent by the client and cannot be trusted."""
+    xff = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+    if xff:
+        return xff[-1]
+    return request.client.host if request.client else "?"
+
+
 @app.get("/call")
 def call_page() -> Response:
     return FileResponse(STATIC / "call.html", headers={
@@ -69,7 +78,7 @@ async def call_token(request: Request) -> JSONResponse:
     except ValueError:
         body = {}
     code = body.get("code", "") if isinstance(body, dict) else ""
-    ip = request.client.host if request.client else "?"
+    ip = client_ip(request)
     ok, reason = gate.check(str(code)[:100], ip)
     if not ok:
         status = {"off": 404, "wrong": 403, "locked": 429, "busy": 429, "day": 429}[reason]
